@@ -1,0 +1,2 @@
+#!/usr/bin/env sh
+cd server && npm run test:ci && npm run lint || exit 1

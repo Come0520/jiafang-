@@ -1,0 +1,23 @@
+services:
+  server:
+    image: jiafang-server:latest
+    environment:
+      NODE_ENV: "production"
+      PORT: "3000"
+      JWT_SECRET: ${JWT_SECRET:-change-me}
+      # Use Supabase connection string via secrets/env
+      DATABASE_URL: ${SUPABASE_DATABASE_URL}
+      RUN_SEED: "false" # Seed via CI or manual if needed
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:alpine
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/nginx/certs:/etc/nginx/certs:ro
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      - server
+    restart: unless-stopped

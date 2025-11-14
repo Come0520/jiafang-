@@ -1,0 +1,33 @@
+services:
+  server:
+    image: jiafang-server:latest
+    environment:
+      NODE_ENV: "production"
+      PORT: "3000"
+      JWT_SECRET: ${JWT_SECRET:-dev-secret}
+      DATABASE_URL: "postgresql://jiafang:jiafang@postgres:5432/jiafang"
+      RUN_SEED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: jiafang
+      POSTGRES_PASSWORD: jiafang
+      POSTGRES_DB: jiafang
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jiafang"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

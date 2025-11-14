@@ -1,0 +1,262 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: 'server/package.json'
+      - run: npm ci
+      - run: npm run prisma:pg:generate
+      - run: npm run prisma:pg:migrate:deploy
+      - run: npx prisma db seed
+      - name: Dependency and security checks
+        run: |
+          npm run clean:unused
+          npm run clean:deadcode
+          npm audit --production
+      - run: npm run lint
+      - run: npm run test:ci
+      - name: Core E2E smoke
+        run: npm run test:e2e:core
+      - name: Checkout base branch
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v3
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - name: Setup Node for base
+        if: github.event_name == 'pull_request'
+        uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: 'base/server/package.json'
+      - name: Install and test base branch (Supabase)
+        if: github.event_name == 'pull_request'
+        run: |
+          npm ci
+          npm run prisma:pg:generate
+          npm run prisma:pg:migrate:deploy
+          npx prisma db seed
+          npm run test:ci
+        working-directory: base/server
+      - name: Comment coverage on PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const prSummaryPath = 'server/coverage/coverage-summary.json';
+            const baseSummaryPath = 'base/server/coverage/coverage-summary.json';
+            const prFinalPath = 'server/coverage/coverage-final.json';
+            const baseFinalPath = 'base/server/coverage/coverage-final.json';
+            let prSummary, baseSummary, prFinal, baseFinal;
+            try {
+              prSummary = JSON.parse(fs.readFileSync(prSummaryPath, 'utf8'));
+              prFinal = JSON.parse(fs.readFileSync(prFinalPath, 'utf8'));
+            } catch (e) {
+              return; // PR coverage files not found
+            }
+            try {
+              baseSummary = JSON.parse(fs.readFileSync(baseSummaryPath, 'utf8'));
+              baseFinal = JSON.parse(fs.readFileSync(baseFinalPath, 'utf8'));
+            } catch (e) {
+              baseSummary = null;
+              baseFinal = null; // base may be absent
+            }
+            const tp = prSummary.total;
+            const tb = baseSummary ? baseSummary.total : null;
+            const fmt = (n) => typeof n === 'number' ? `${n.toFixed(2)}%` : 'N/A';
+            const delta = (a, b) => (typeof a === 'number' && typeof b === 'number')
+              ? `${(b - a).toFixed(2)}% ${(b - a) > 0 ? '↑' : (b - a) < 0 ? '↓' : '↔'}`
+              : 'N/A';
+            const lines = `Lines: ${fmt(tp.lines.pct)}${tb ? ` (base ${fmt(tb.lines.pct)}, Δ ${delta(tb.lines.pct, tp.lines.pct)})` : ''}`;
+            const functions = `Functions: ${fmt(tp.functions.pct)}${tb ? ` (base ${fmt(tb.functions.pct)}, Δ ${delta(tb.functions.pct, tp.functions.pct)})` : ''}`;
+            const statements = `Statements: ${fmt(tp.statements.pct)}${tb ? ` (base ${fmt(tb.statements.pct)}, Δ ${delta(tb.statements.pct, tp.statements.pct)})` : ''}`;
+            const branches = `Branches: ${fmt(tp.branches.pct)}${tb ? ` (base ${fmt(tb.branches.pct)}, Δ ${delta(tb.branches.pct, tp.branches.pct)})` : ''}`;
+            // Build per-file coverage for changed files
+            const normalize = (p) => p.replace(/\\/g, '/');
+            const lookup = (map, relPath) => {
+              if (!map) return null;
+              const keys = Object.keys(map);
+              const target = normalize(relPath);
+              const foundKey = keys.find(k => normalize(k).endsWith(target));
+              return foundKey ? map[foundKey] : null;
+            };
+            const { data: files } = await github.rest.pulls.listFiles({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.issue.number,
+              per_page: 100,
+            });
+            const changed = files.map(f => f.filename).filter(fn => fn.startsWith('server/src/') && fn.endsWith('.ts'));
+            const perFileLines = [];
+            for (const rel of changed.slice(0, 20)) { // cap to 20 entries
+              const prEntry = lookup(prFinal, rel);
+              const baseEntry = lookup(baseFinal, `base/${rel}`) || lookup(baseFinal, rel); // attempt both
+              const prLP = prEntry?.lines?.pct;
+              const prBP = prEntry?.branches?.pct;
+              const baseLP = baseEntry?.lines?.pct;
+              const baseBP = baseEntry?.branches?.pct;
+              const lpDelta = (typeof prLP === 'number' && typeof baseLP === 'number') ? `${(prLP - baseLP).toFixed(2)}% ${(prLP - baseLP) > 0 ? '↑' : (prLP - baseLP) < 0 ? '↓' : '↔'}` : 'N/A';
+              const bpDelta = (typeof prBP === 'number' && typeof baseBP === 'number') ? `${(prBP - baseBP).toFixed(2)}% ${(prBP - baseBP) > 0 ? '↑' : (prBP - baseBP) < 0 ? '↓' : '↔'}` : 'N/A';
+              perFileLines.push(`- ${rel}: Lines ${fmt(prLP)}${baseEntry ? ` (base ${fmt(baseLP)}, Δ ${lpDelta})` : ''}; Branches ${fmt(prBP)}${baseEntry ? ` (base ${fmt(baseBP)}, Δ ${bpDelta})` : ''}`);
+            }
+            const body = [
+              '### Server Coverage Summary (PR vs Base)',
+              `- ${lines}`,
+              `- ${functions}`,
+              `- ${statements}`,
+              `- ${branches}`,
+              '',
+              ...(perFileLines.length ? ['#### Changed Files Coverage', ...perFileLines] : []),
+              '',
+              'Thresholds: 70% global minimum (Jest).',
+              'Artifacts: server-coverage (PR) and base/server/coverage (internal run).',
+            ].join('\n');
+            const marker = '<!-- coverage-comment -->';
+            const finalBody = `${marker}\n${body}`;
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body: finalBody,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: finalBody,
+              });
+            }
+      - name: Enforce coverage trend gate
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        env:
+          COVERAGE_MAX_DROP: '2' # percent allowed drop vs base
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const prPath = 'server/coverage/coverage-summary.json';
+            const basePath = 'base/server/coverage/coverage-summary.json';
+            let pr, base;
+            try {
+              pr = JSON.parse(fs.readFileSync(prPath, 'utf8')).total;
+            } catch (e) {
+              core.info('PR coverage summary not found; skipping gate.');
+              return;
+            }
+            try {
+              base = JSON.parse(fs.readFileSync(basePath, 'utf8')).total;
+            } catch (e) {
+              core.info('Base coverage summary not found; skipping gate.');
+              return;
+            }
+            const threshold = parseFloat(process.env.COVERAGE_MAX_DROP || '2');
+            const dims = ['lines','branches'];
+            const failures = [];
+            for (const d of dims) {
+              const prPct = pr[d]?.pct;
+              const basePct = base[d]?.pct;
+              if (typeof prPct !== 'number' || typeof basePct !== 'number') continue;
+              const drop = prPct - basePct; // negative means worse
+              if (drop < -threshold) {
+                failures.push(`${d}: base ${basePct.toFixed(2)}% → PR ${prPct.toFixed(2)}% (Δ ${drop.toFixed(2)}%)`);
+              }
+            }
+            if (failures.length) {
+              core.setFailed(`Coverage trend gate failed (allowed drop ${threshold}%):\n${failures.join('\n')}`);
+            } else {
+              core.info('Coverage trend gate passed.');
+            }
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-coverage
+          path: server/coverage
+      - run: npm run build
+
+  pg-migration-check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: jiafang
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 10s --health-timeout 5s --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/jiafang?schema=public
+      REDIS_URL: redis://localhost:6379
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: 'server/package.json'
+      - run: npm ci
+      - run: npm run prisma:pg:generate
+      - run: npm run prisma:pg:migrate:deploy
+
+  pg-migrate-supabase:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      DATABASE_URL: ${{ secrets.SUPABASE_DATABASE_URL }}
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: 'server/package.json'
+      - run: npm ci
+      - run: npm run prisma:pg:generate
+      - run: npm run prisma:pg:migrate:deploy
+      - name: Prisma migration status
+        run: npx prisma migrate status --schema prisma_pg/schema.prisma

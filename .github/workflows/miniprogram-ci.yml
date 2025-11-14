@@ -1,0 +1,52 @@
+name: Miniprogram CI
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "preview or upload"
+        required: true
+        default: "preview"
+      base_url:
+        description: "Production BASE_URL, e.g. https://api.luolai-sd.xin"
+        required: true
+        default: "https://api.luolai-sd.xin"
+      upload_with_source_map:
+        description: "Upload with source map (true/false)"
+        required: false
+        default: "true"
+      version:
+        description: "Version for upload"
+        required: false
+        default: "0.1.0"
+      desc:
+        description: "Description"
+        required: false
+        default: "CI upload"
+jobs:
+  weapp:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: miniprogram
+    steps:
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v3
+        with:
+          node-version: '18'
+          cache: 'npm'
+          cache-dependency-path: 'miniprogram/package.json'
+      - run: npm ci
+      - name: Run miniprogram-ci
+        env:
+          WEAPP_APPID: ${{ secrets.WEAPP_APPID }}
+          WEAPP_PRIVATE_KEY: ${{ secrets.WEAPP_PRIVATE_KEY }}
+          WEAPP_BASE_URL: ${{ github.event.inputs.base_url }}
+          WEAPP_UPLOAD_SOURCEMAP: ${{ github.event.inputs.upload_with_source_map }}
+          WEAPP_VERSION: ${{ github.event.inputs.version }}
+          WEAPP_DESC: ${{ github.event.inputs.desc }}
+        run: |
+          if [ "${{ github.event.inputs.mode }}" = "upload" ]; then
+            npm run ci:upload
+          else
+            npm run ci:preview
+          fi

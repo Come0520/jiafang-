@@ -1,0 +1,1328 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>管理控制台</title>
+    <style>
+      body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif; margin: 0; padding: 0; background: #f7f7f8; }
+      html, body { height: 100%; }
+      header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding: 12px 16px; background:#111827; color:#fff; }
+      h1 { font-size: 18px; margin: 0; }
+      .layout { display: grid; grid-template-columns: 220px 1fr; height: calc(100vh - 52px); }
+      .sidebar { background:#0f172a; color:#fff; padding:12px; }
+      .nav { display:flex; flex-direction:column; gap:8px; }
+      .nav button { background:transparent; color:#e5e7eb; text-align:left; padding:8px 10px; border-radius:6px; border:none; cursor:pointer; }
+      .nav button.active { background:#1f2937; color:#fff; }
+      .main { padding:16px; padding-bottom:80px; overflow:auto; }
+      .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; box-shadow: 0 1px 2px rgba(0,0,0,0.06); margin-bottom: 12px; }
+      .card h2 { font-size: 16px; margin: 0 0 8px; }
+      input, button, select { font-size: 14px; padding: 6px 8px; margin: 4px 0; }
+      button { background: #2563eb; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+      button.secondary { background: #64748b; }
+      button.danger { background: #ef4444; }
+      .row { display:flex; gap: 8px; align-items:center; flex-wrap: wrap; }
+      /* 列表：只保留最上与最下两条边线，移除每项四周的框线与固定高度 */
+      .list { display:flex; flex-direction: column; gap: 0; overflow:auto; border-top: 1px dashed #e5e7eb; border-bottom: 1px dashed #e5e7eb; padding-top: 8px; padding-bottom: 8px; }
+      .item { border: none; border-radius: 0; padding: 12px 8px; display:flex; justify-content:space-between; align-items:center; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace; }
+      .muted { color: #9ca3af; }
+      .hidden { display: none; }
+      .section { margin-top: 8px; }
+      .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+      .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+      .grid-1 { display: grid; grid-template-columns: 1fr; gap: 8px; }
+      .label { font-size: 12px; color:#6b7280; }
+      textarea { width: 100%; min-height: 80px; font-size: 14px; padding: 6px 8px; }
+      .sku-item { border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px; margin-top: 8px; background: #fafafa; }
+      .sku-head { display:flex; justify-content:space-between; align-items:center; }
+      .editor-actions { position: fixed; left: 220px; right: 0; bottom: 0; background:#fff; border-top:1px solid #e5e7eb; padding:12px 16px; display:flex; gap:8px; align-items:center; justify-content:flex-end; z-index: 20; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>后台管理控制台</h1>
+      <span id="version" class="muted"></span>
+    </header>
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="nav">
+          <button class="active" data-panel="orders">订单</button>
+          <button data-panel="users">用户</button>
+          <button data-panel="products">商品</button>
+          <button data-panel="system">系统</button>
+        </div>
+      </aside>
+      <main class="main">
+        <!-- 登录功能已分离到 /admin/login 页面，此处不再显示登录卡片 -->
+        <section class="card" id="panel-orders">
+          <h2>订单（审核/面单/发货）</h2>
+          <div class="row">
+            <select id="orderState">
+              <option value="">全部</option>
+              <option value="PENDING_VOUCHER">待付款凭证</option>
+              <option value="IN_REVIEW">审核中</option>
+              <option value="PAID_CONFIRMED">已确认付款</option>
+              <option value="SHIPPED">已发货</option>
+              <option value="COMPLETED">已完成</option>
+              <option value="REJECTED">已驳回</option>
+              <option value="CANCELLED">已取消</option>
+            </select>
+            <button id="loadOrders">加载订单</button>
+          </div>
+          <div id="orders" class="list"></div>
+        </section>
+        <section class="card hidden" id="panel-users">
+          <h2>用户（管理员）</h2>
+          <div class="row" id="createUserForm">
+            <input id="newUsername" placeholder="用户名" autocomplete="username" />
+            <input id="newPassword" type="password" placeholder="初始密码（可留空自动生成）" autocomplete="new-password" />
+            <input id="newRoles" placeholder="角色（逗号分隔，默认 operator）" />
+            <button id="createUserBtn" type="button">创建用户</button>
+          </div>
+          <button id="loadUsers">加载用户列表</button>
+          <div id="users" class="list"></div>
+        </section>
+        <section class="card hidden" id="panel-products">
+          <h2>商品</h2>
+          <div class="row">
+            <button id="loadProducts">加载商品</button>
+            <button id="createProduct" class="secondary">新增商品</button>
+          </div>
+          <div id="productEditor" class="item hidden">
+            <div style="flex:1">
+              <div class="section">
+                <div class="grid">
+                  <input id="prodName" placeholder="商品名称" />
+                  <input id="prodBrand" placeholder="品牌" />
+                  <input id="prodSubtitle" placeholder="副标题" />
+                  <input id="prodUnit" placeholder="单位（如：套/件）" />
+                </div>
+                <div class="grid">
+                  <input id="prodCategory" placeholder="类目（一级）" />
+                  <input id="prodCategoryPath" placeholder="类目路径（逗号分隔）" />
+                  <select id="prodStatus">
+                    <option value="">状态（可选）</option>
+                    <option value="draft">draft</option>
+                    <option value="active">active</option>
+                    <option value="archived">archived</option>
+                  </select>
+                  <input id="prodTags" placeholder="标签（逗号分隔）" />
+                </div>
+                <div class="grid">
+                  <input id="prodSlug" class="hidden" placeholder="SEO Slug" />
+                  <input id="prodMetaTitle" class="hidden" placeholder="SEO Title" />
+                  <input id="prodMetaDescription" class="hidden" placeholder="SEO Description" />
+                  <input id="prodVisibility" placeholder="可见性（逗号分隔）" />
+                </div>
+              </div>
+
+              <div class="section">
+                <div class="grid">
+                  <input id="prodMainImage" placeholder="主图URL" />
+                  <input id="prodImages" placeholder="旧图images（逗号分隔）" />
+                  <input id="prodGallery" placeholder="图集gallery（逗号分隔）" />
+                  <input id="prodVideoUrl" placeholder="视频URL" />
+                </div>
+                <div class="row">
+                  <div>
+                    <div class="label">上传主图</div>
+                    <input id="uploadMainFile" type="file" accept="image/*" />
+                    <button id="uploadMainBtn" type="button">上传主图</button>
+                    <span id="uploadMainHint" class="muted"></span>
+                  </div>
+                  <div>
+                    <div class="label">上传图集（可多选）</div>
+                    <input id="uploadGalleryFiles" type="file" accept="image/*" multiple />
+                    <button id="uploadGalleryBtn" type="button">上传图集</button>
+                    <span id="uploadGalleryHint" class="muted"></span>
+                  </div>
+                  <div>
+                    <div class="label">上传视频</div>
+                    <input id="uploadVideoFile" type="file" accept="video/*" />
+                    <button id="uploadVideoBtn" type="button">上传视频</button>
+                    <span id="uploadVideoHint" class="muted"></span>
+                  </div>
+                </div>
+                <div class="section">
+                  <div class="label">媒体管理（预览/移除引用/标记删除，保存后清理）</div>
+                  <div id="mediaManager" class="grid-1"></div>
+                  <div class="row">
+                    <button id="cleanupUnusedBtn" type="button" class="secondary">一键清理未引用文件</button>
+                    <span id="cleanupHint" class="muted"></span>
+                  </div>
+                </div>
+                <div class="grid">
+                  <input id="prodAttachments" placeholder="附件URLs（逗号分隔）" />
+                  <input id="prodCompareAtPrice" type="number" placeholder="商品级划线价（分）" />
+                  <input id="prodShippingClass" placeholder="物流分类（可选）" />
+                  <input id="prodWeight" type="number" placeholder="重量（kg，可选）" />
+                </div>
+                <div class="grid-3">
+                  <input id="prodDimL" type="number" placeholder="长（cm）" />
+                  <input id="prodDimW" type="number" placeholder="宽（cm）" />
+                  <input id="prodDimH" type="number" placeholder="高（cm）" />
+                </div>
+              </div>
+
+              <!-- 家纺参数分组 -->
+              <div class="section">
+                <div class="label">家纺参数</div>
+                <div class="grid">
+                  <input id="prodTextileMaterial" placeholder="材质（如：100%棉）" />
+                  <input id="prodYarnCount" placeholder="纱支（如：40s）" />
+                  <input id="prodThreadCount" placeholder="密度/TC（如：200TC）" />
+                  <input id="prodWeave" placeholder="织法（如：斜纹）" />
+                </div>
+                <div class="grid">
+                  <input id="prodFinishing" placeholder="后整理（如：磨毛、抗菌）" />
+                  <input id="prodGsm" type="number" placeholder="克重gsm（如：120）" />
+                  <input id="prodSetPieces" type="number" placeholder="套件件数（如：4）" />
+                  <input id="prodPackagingType" placeholder="包装形式（如：手提袋）" />
+                </div>
+                <div class="grid">
+                  <input id="prodColorFamily" placeholder="颜色族（逗号分隔，如：白,蓝）" />
+                  <input id="prodPatternStyle" placeholder="花型风格（如：简约、北欧）" />
+                  <input id="prodSafetyCategory" placeholder="安全类别（如：A类、B类）" />
+                  <input id="prodMadeIn" placeholder="产地（如：中国）" />
+                </div>
+                <div class="grid">
+                  <input id="prodShrinkageRate" type="number" placeholder="缩水率%（如：3）" />
+                  <input id="prodColorfastness" placeholder="色牢度（如：≥4级）" />
+                  <input id="prodPackageWeight" type="number" placeholder="包装重量kg（可选）" />
+                  <input id="prodSaleUnit" placeholder="售卖单位（如：套/件）" />
+                </div>
+                <div class="grid-3">
+                  <input id="prodPackDimL" type="number" placeholder="包装长cm" />
+                  <input id="prodPackDimW" type="number" placeholder="包装宽cm" />
+                  <input id="prodPackDimH" type="number" placeholder="包装高cm" />
+                </div>
+                <div class="grid-1">
+                  <textarea id="prodComponents" placeholder="组件列表（逗号分隔，如：被套,床单,枕套x2）"></textarea>
+                  <textarea id="prodSizeSpec" placeholder="尺寸参数JSON（如：{\"被套\":{\"200x230\":\"cm\"}}）"></textarea>
+                  <textarea id="prodCareInstructions" placeholder="养护说明（文本）"></textarea>
+                </div>
+                <div class="grid">
+                  <input id="prodCareIcons" placeholder="养护图标（逗号分隔，如：machine-wash,do-not-bleach）" />
+                  <input id="prodCertifications" placeholder="认证（逗号分隔，如：OEKO-TEX,GB18401）" />
+                  <input id="prodMinOrderQty" type="number" placeholder="最小购买量" />
+                  <input id="prodMaxOrderQty" type="number" placeholder="最大购买量（可选）" />
+                </div>
+                <div class="grid-1">
+                  <input id="prodBadges" placeholder="角标（逗号分隔，如：爆款,新品）" />
+                </div>
+              </div>
+
+              <div class="section">
+                <div class="grid-1">
+                  <textarea id="prodDescription" placeholder="商品描述（文本）"></textarea>
+                  <textarea id="prodDetailHtml" placeholder="详情HTML（可选，尽量简洁）"></textarea>
+                  <textarea id="prodDetailBlocks" placeholder="详情块JSON（可选，示例：[{\"type\":\"text\",\"content\":\"...\"}]]）"></textarea>
+                  <div class="grid" style="gap:8px;margin-top:6px">
+                    <div class="label" style="align-self:center">模板填充：</div>
+                    <button id="tplBeddingBtn" type="button" class="secondary">套件模板</button>
+                    <button id="tplComforterBtn" type="button" class="secondary">被子模板</button>
+                    <button id="tplPillowBtn" type="button" class="secondary">枕芯模板</button>
+                    <button id="tplTowelBtn" type="button" class="secondary">毛浴巾模板</button>
+                    <button id="tplHomewearBtn" type="button" class="secondary">家居服模板</button>
+                    <button id="tplOtherBtn" type="button" class="secondary">其他模板</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="section">
+                <div class="label">SKU（可添加多个）</div>
+                <div class="grid">
+                  <input id="skuSpec" placeholder="默认SKU规格（新增时备选）" />
+                  <input id="skuPrice" type="number" placeholder="默认价格（分）" />
+                  <input id="skuStock" type="number" placeholder="默认库存" />
+                  <button id="addSkuBtn" type="button">添加SKU</button>
+                </div>
+                <div class="grid" style="margin-top:8px">
+                  <div class="label" style="align-self:center">69码</div>
+                  <input id="sku69Price" type="number" placeholder="69码价格（分）" />
+                  <input id="sku69Stock" type="number" placeholder="69码库存" />
+                  <button id="addSku69Btn" type="button" class="secondary">添加69码SKU</button>
+                </div>
+                <div id="skuList"></div>
+              </div>
+              <div class="muted">编辑模式暂仅更新商品级字段；新增支持多SKU。SKU更新将在后续步骤支持。</div>
+            </div>
+            <div class="editor-actions">
+              <button id="saveProduct">保存</button>
+              <button id="cancelProduct" class="secondary">取消</button>
+            </div>
+          </div>
+          <div id="products" class="list"></div>
+        </section>
+        <section class="card hidden" id="panel-system">
+          <h2>系统信息</h2>
+          <div id="sysInfo" class="mono"></div>
+        </section>
+      </main>
+    </div>
+    <script>
+      const state = { token: null };
+
+      async function api(path, opts={}) {
+        const headers = Object.assign({}, opts.headers || {}, getAuthHeaders());
+        const res = await fetch(path, Object.assign({}, opts, { headers }));
+        // 统一处理未授权：提示并跳转登录
+        if (res && res.status === 401) {
+          try { localStorage.removeItem('accessToken'); } catch {}
+          alert('登录已过期或无权限，请重新登录');
+          location.replace('/admin/login');
+          throw new Error('unauthorized');
+        }
+        const ct = res.headers.get('Content-Type') || '';
+        if (ct.includes('application/json')) return res.json();
+        return res.text();
+      }
+
+      async function init() {
+        // 初始化令牌：优先从 URL 读取，其次从本地存储读取
+        try {
+          const params = new URLSearchParams(location.search);
+          const qpToken = params.get('accessToken') || params.get('token');
+          if (qpToken) {
+            state.token = qpToken;
+            try { localStorage.setItem('accessToken', qpToken); } catch {}
+            // 清理地址栏中的令牌参数，避免暴露
+            try { history.replaceState(null, '', '/admin'); } catch {}
+          // 已载入令牌
+          } else {
+            try { state.token = localStorage.getItem('accessToken') || null; } catch {}
+            if (state.token) {
+          // 已登录
+            }
+          }
+        } catch {}
+        // 若仍无令牌，回到登录页
+        if (!state.token) {
+          location.replace('/admin/login');
+          return;
+        }
+        // 登录页面已独立，/admin 只在认证后可访问；此处无需未登录门控
+        try {
+          const health = await api('/health');
+          document.getElementById('version').textContent = 'v' + (health.version || '0.0.0');
+          document.getElementById('sysInfo').textContent = JSON.stringify(health, null, 2);
+        } catch {}
+        // 侧边导航切换面板
+        const panels = {
+          orders: document.getElementById('panel-orders'),
+          users: document.getElementById('panel-users'),
+          products: document.getElementById('panel-products'),
+          system: document.getElementById('panel-system')
+        };
+        function showPanel(key) {
+          // /admin 仅在已认证时可访问
+          Object.keys(panels).forEach(k => {
+            panels[k].classList.toggle('hidden', k !== key);
+          });
+          document.querySelectorAll('.nav button').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.panel === key);
+          });
+        }
+        document.querySelectorAll('.nav button').forEach(btn => {
+          btn.addEventListener('click', () => showPanel(btn.dataset.panel));
+        });
+        showPanel('orders');
+      }
+
+      // 登录相关交互已迁移至 /admin/login 页面
+
+      // 订单状态本地化
+      function tOrderState(s) {
+        switch (s) {
+          case 'PENDING_VOUCHER': return '待付款凭证';
+          case 'IN_REVIEW': return '审核中';
+          case 'PAID_CONFIRMED': return '已确认付款';
+          case 'SHIPPED': return '已发货';
+          case 'COMPLETED': return '已完成';
+          case 'REJECTED': return '已驳回';
+          case 'CANCELLED': return '已取消';
+          default: return s || '';
+        }
+      }
+
+      document.getElementById('loadOrders').addEventListener('click', async () => {
+        try {
+          const stateSel = document.getElementById('orderState').value;
+          const baseParams = 'limit=12&page=1';
+          const qs = stateSel ? ('?state=' + encodeURIComponent(stateSel) + '&' + baseParams) : ('?' + baseParams);
+          const data = await api('/api/orders' + qs);
+          const box = document.getElementById('orders');
+          box.innerHTML = '';
+          (data || []).forEach(o => {
+            const el = document.createElement('div');
+            el.className = 'item';
+            el.innerHTML = `
+              <div>
+                <div class="mono">#${o.id}</div>
+                <div class="muted">${tOrderState(o.state)}</div>
+              </div>
+              <div class="row">
+                <button class="secondary" data-act="detail">详情</button>
+                <button data-act="approve">通过</button>
+                <button class="danger" data-act="reject">驳回</button>
+                <button data-act="waybill">生成面单</button>
+                <button data-act="ship">发货</button>
+              </div>`;
+            el.querySelector('[data-act="detail"]').addEventListener('click', async () => {
+              const d = await api('/api/orders/' + o.id);
+              alert('订单详情\n' + JSON.stringify(d, null, 2));
+            });
+            el.querySelector('[data-act="approve"]').addEventListener('click', async () => {
+              const r = await api('/api/audit/' + o.id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'approve' }) });
+              alert('审核通过\n' + JSON.stringify(r, null, 2));
+            });
+            el.querySelector('[data-act="reject"]').addEventListener('click', async () => {
+              const reason = prompt('驳回原因', 'invalid voucher');
+              const r = await api('/api/audit/' + o.id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'reject', reason }) });
+              alert('已驳回\n' + JSON.stringify(r, null, 2));
+            });
+            el.querySelector('[data-act="waybill"]').addEventListener('click', async () => {
+              const r = await api('/api/waybill/' + o.id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ carrier: 'SF', labelFormat: 'PDF' }) });
+              alert('面单生成\n' + JSON.stringify(r, null, 2));
+            });
+            el.querySelector('[data-act="ship"]').addEventListener('click', async () => {
+              const r = await api('/api/ship/' + o.id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ carrier: 'SF' }) });
+              alert('已发货\n' + JSON.stringify(r, null, 2));
+            });
+            box.appendChild(el);
+          });
+        } catch (e) {
+          alert('加载订单失败或未授权');
+        }
+      });
+
+      document.getElementById('loadUsers').addEventListener('click', async () => {
+        try {
+          const data = await api('/api/users?limit=12&page=1');
+          const box = document.getElementById('users');
+          box.innerHTML = '';
+          (data || []).forEach(u => {
+            const el = document.createElement('div');
+            el.className = 'item';
+            el.innerHTML = `
+              <div>
+                <div class="mono">${u.id}</div>
+                <div>${u.username}</div>
+                <div class="muted">${(u.roles||[]).join(', ')}</div>
+              </div>
+              <div class="row">
+                <button class="secondary" data-act="editRoles">编辑角色</button>
+              </div>
+            `;
+            // 编辑角色
+            el.querySelector('[data-act="editRoles"]').addEventListener('click', async () => {
+              const current = Array.isArray(u.roles) ? u.roles.join(', ') : '';
+              const input = prompt('输入角色（逗号分隔）', current);
+              if (input == null) return; // 取消
+              const roles = input.split(',').map(s => s.trim()).filter(Boolean);
+              try {
+                const updated = await api('/api/users/' + encodeURIComponent(u.username) + '/roles', {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ roles })
+                });
+                // 更新UI
+                const roleDiv = el.querySelector('.muted');
+                if (roleDiv) roleDiv.textContent = (updated.roles || []).join(', ');
+                alert('角色已更新');
+              } catch (e) {
+                alert('更新角色失败或未授权');
+              }
+            });
+            box.appendChild(el);
+          });
+        } catch (e) {
+          alert('加载用户失败或未授权');
+        }
+      });
+
+      // 生成随机密码（管理员可留空初始密码时使用）
+      function genRandomPassword(len = 10) {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+        let out = '';
+        for (let i = 0; i < len; i++) out += chars[Math.floor(Math.random() * chars.length)];
+        return out;
+      }
+
+      // 创建用户提交（密码可留空，自动生成）
+      document.getElementById('createUserBtn').addEventListener('click', async () => {
+        const username = (document.getElementById('newUsername')?.value || '').trim();
+        const inputPwd = (document.getElementById('newPassword')?.value || '').trim();
+        const rolesStr = (document.getElementById('newRoles')?.value || '').trim();
+        const roles = rolesStr ? rolesStr.split(',').map(s => s.trim()).filter(Boolean) : ['operator'];
+        if (!username) { alert('请输入用户名'); return; }
+        const password = inputPwd || genRandomPassword(10);
+        try {
+          const created = await api('/api/users', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password, roles })
+          });
+          try { await navigator.clipboard.writeText(password); } catch {}
+          alert('创建成功' + '\n用户名：' + username + '\n初始密码：' + password + '\n(已尝试复制到剪贴板)');
+          setVal('newUsername', '');
+          setVal('newPassword', '');
+          setVal('newRoles', '');
+          // 刷新用户列表
+          document.getElementById('loadUsers').click();
+        } catch (e) {
+          alert('创建失败或未授权');
+        }
+      });
+
+      async function renderProducts() {
+        const data = await api('/api/products');
+        const box = document.getElementById('products');
+        box.innerHTML = '';
+        (data || []).forEach(p => {
+          const el = document.createElement('div');
+          el.className = 'item';
+          el.innerHTML = `
+            <div>
+              <div class="mono">${p.id}</div>
+              <div>${p.name || '商品'}</div>
+              <div class="muted">${p.minPrice != null ? ('最低价 ¥' + (p.minPrice/100).toFixed(2)) : ''}</div>
+            </div>
+            <div class="row">
+              <button class="secondary" data-act="detail">详情</button>
+              <button data-act="edit">编辑</button>
+              <button class="danger" data-act="delete">删除</button>
+            </div>
+          `;
+          el.querySelector('[data-act="detail"]').addEventListener('click', async () => {
+            const d = await api('/api/products/' + p.id);
+            alert('商品详情\n' + JSON.stringify(d, null, 2));
+          });
+          el.querySelector('[data-act="edit"]').addEventListener('click', async () => {
+            try {
+              const d = await api('/api/products/' + p.id);
+              openEditor({ mode: 'edit', id: p.id, name: d.name || p.name, product: d });
+            } catch {
+              openEditor({ mode: 'edit', id: p.id, name: p.name });
+            }
+          });
+          el.querySelector('[data-act="delete"]').addEventListener('click', async () => {
+            if (!confirm('确认删除商品 ' + p.id + ' ?')) return;
+            try {
+              const res = await fetch('/api/admin/products/' + p.id, { method: 'DELETE', headers: state.token ? { 'Authorization': 'Bearer ' + state.token } : {} });
+              if (res.status === 204) {
+                alert('已删除');
+                renderProducts();
+              } else {
+                const body = await res.json().catch(() => ({}));
+                alert('删除失败\n' + JSON.stringify(body));
+              }
+            } catch {
+              alert('删除异常');
+            }
+          });
+          box.appendChild(el);
+        });
+      }
+
+      document.getElementById('loadProducts').addEventListener('click', renderProducts);
+
+      // 内联编辑器逻辑（替代 prompt）
+      let editingProductId = null;
+      function toArray(str) {
+        if (!str) return [];
+        return String(str)
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => s);
+      }
+
+      function safeParseJson(str) {
+        if (!str) return null;
+        try { return JSON.parse(str); } catch { return null; }
+      }
+
+      // 统一的取值/赋值工具，避免使用 TypeScript 的断言语法
+      function getVal(id) {
+        const el = document.getElementById(id);
+        return el ? (el.value ?? '') : '';
+      }
+      function setVal(id, v) {
+        const el = document.getElementById(id);
+        if (el) el.value = v ?? '';
+      }
+
+          function renderSkuList(skus = []) {
+            const box = document.getElementById('skuList');
+            box.innerHTML = '';
+            skus.forEach((s, idx) => {
+              const el = document.createElement('div');
+              el.className = 'sku-item';
+              el.dataset.index = String(idx);
+              el.innerHTML = `
+                <div class="sku-head">
+                  <div class="mono">SKU: <input id="sku_code_${idx}" value="${s.sku || ''}" placeholder="SKU编码" /></div>
+                  <button class="danger" type="button" data-act="remove">删除</button>
+                </div>
+                <div class="grid">
+                  <input id="sku_spec_${idx}" value="${s.spec || ''}" placeholder="规格" />
+                  <input id="sku_price_${idx}" type="number" value="${s.price ?? ''}" placeholder="价格（分）" />
+                  <input id="sku_stock_${idx}" type="number" value="${s.stock ?? ''}" placeholder="库存" />
+                  <input id="sku_compare_${idx}" type="number" value="${s.compareAtPrice ?? ''}" placeholder="划线价（分，可选）" />
+                </div>
+                <div class="grid">
+                  <input id="sku_barcode_${idx}" value="${s.barcode || ''}" placeholder="条码（可选）" />
+                  <input id="sku_images_${idx}" value="${(s.images||[]).join(',')}" placeholder="图片URLs（逗号分隔）" />
+                  <div>
+                    <input id="sku_file_${idx}" type="file" accept="image/*" />
+                    <button type="button" data-act="uploadSkuImg">上传图片</button>
+                  </div>
+                  <input id="sku_weight_${idx}" type="number" value="${s.weight ?? ''}" placeholder="重量kg（可选）" />
+                  <input id="sku_safety_${idx}" type="number" value="${s.safetyStock ?? ''}" placeholder="安全库存（可选）" />
+                </div>
+                <div class="grid-3">
+                  <input id="sku_dimL_${idx}" type="number" value="${(s.dimensions||{}).length ?? ''}" placeholder="长cm" />
+                  <input id="sku_dimW_${idx}" type="number" value="${(s.dimensions||{}).width ?? ''}" placeholder="宽cm" />
+                  <input id="sku_dimH_${idx}" type="number" value="${(s.dimensions||{}).height ?? ''}" placeholder="高cm" />
+                </div>
+                <div class="grid">
+                  <input id="sku_lead_${idx}" type="number" value="${s.leadTimeDays ?? ''}" placeholder="交期天数（可选）" />
+                  <input id="sku_attrs_${idx}" value='${s.attributes ? JSON.stringify(s.attributes) : ''}' placeholder="属性JSON，如 {\"颜色\":\"蓝\"}" />
+                </div>
+                <div class="grid">
+                  <input id="sku_color_${idx}" value="${(s.attributes||{}).color || ''}" placeholder="颜色（如：蓝）" />
+                  <input id="sku_size_${idx}" value="${(s.attributes||{}).size || ''}" placeholder="尺码/尺寸（如：200x230cm）" />
+                  <input id="sku_pattern_${idx}" value="${(s.attributes||{}).pattern || ''}" placeholder="花型（如：条纹）" />
+                  <input id="sku_swatch_${idx}" value="${(s.attributes||{}).swatchColorHex || ''}" placeholder="色板HEX（如：#3A7BD5）" />
+                  <input id="sku_barcodeType_${idx}" value="${(s.attributes||{}).barcodeType || ''}" placeholder="条码类型（如：EAN-13）" />
+                </div>
+              `;
+              el.querySelector('[data-act="remove"]').addEventListener('click', () => {
+                el.remove();
+              });
+          // SKU 图片上传
+          const skuUploadBtn = el.querySelector('[data-act="uploadSkuImg"]');
+          const skuFileInput = el.querySelector(`#sku_file_${idx}`);
+          skuUploadBtn?.addEventListener('click', async () => {
+            const f = skuFileInput && skuFileInput.files ? skuFileInput.files[0] : null;
+            if (!f) { alert('请选择SKU图片'); return; }
+            try {
+              const url = await uploadSingleFile(f);
+              const imgInput = el.querySelector(`#sku_images_${idx}`);
+              const arr = toArray(imgInput && imgInput.value ? imgInput.value : '');
+              arr.push(url);
+              if (imgInput) imgInput.value = arr.join(',');
+              alert('SKU图片已上传');
+            } catch {
+              alert('SKU图片上传失败');
+            }
+          });
+          box.appendChild(el);
+        });
+      }
+
+      function collectSkus() {
+        const items = Array.from(document.querySelectorAll('#skuList .sku-item'));
+        return items.map((el) => {
+          const idx = el.dataset.index || '0';
+          const dimL = Number(getVal(`sku_dimL_${idx}`) || '');
+          const dimW = Number(getVal(`sku_dimW_${idx}`) || '');
+          const dimH = Number(getVal(`sku_dimH_${idx}`) || '');
+          const dims = (isFinite(dimL) && isFinite(dimW) && isFinite(dimH)) && (dimL || dimW || dimH)
+            ? { length: dimL || 0, width: dimW || 0, height: dimH || 0 }
+            : undefined;
+          const attrsStr = getVal(`sku_attrs_${idx}`);
+          const attrsObj = safeParseJson(attrsStr) || {};
+          const color = getVal(`sku_color_${idx}`).trim();
+          const size = getVal(`sku_size_${idx}`).trim();
+          const pattern = getVal(`sku_pattern_${idx}`).trim();
+          const swatchColorHex = getVal(`sku_swatch_${idx}`).trim();
+          const barcodeType = getVal(`sku_barcodeType_${idx}`).trim();
+          const mergedAttrs = Object.assign({}, attrsObj,
+            color ? { color } : {},
+            size ? { size } : {},
+            pattern ? { pattern } : {},
+            swatchColorHex ? { swatchColorHex } : {},
+            barcodeType ? { barcodeType } : {}
+          );
+          const attrs = Object.keys(mergedAttrs).length ? mergedAttrs : undefined;
+          return {
+            sku: getVal(`sku_code_${idx}`).trim(),
+            spec: getVal(`sku_spec_${idx}`).trim(),
+            price: Number(getVal(`sku_price_${idx}`) || '0'),
+            stock: Number(getVal(`sku_stock_${idx}`) || '0'),
+            compareAtPrice: Number(getVal(`sku_compare_${idx}`) || '') || undefined,
+            barcode: getVal(`sku_barcode_${idx}`).trim() || undefined,
+            images: toArray(getVal(`sku_images_${idx}`)),
+            attributes: attrs,
+            weight: Number(getVal(`sku_weight_${idx}`) || '') || undefined,
+            dimensions: dims,
+            safetyStock: Number(getVal(`sku_safety_${idx}`) || '') || undefined,
+            leadTimeDays: Number(getVal(`sku_lead_${idx}`) || '') || undefined,
+          };
+        }).filter(s => s.sku && isFinite(s.price) && isFinite(s.stock));
+      }
+
+      // 解析与构建家纺参数
+      function parseTextileSpecsFromDetailBlocks(blocks) {
+        if (!Array.isArray(blocks)) return null;
+        return blocks.find(b => b && (b.type === 'textileSpecs' || b.type === 'specs')) || null;
+      }
+      function buildTextileSpecs() {
+        const material = getVal('prodTextileMaterial').trim();
+        const yarnCount = getVal('prodYarnCount').trim();
+        const threadCount = getVal('prodThreadCount').trim();
+        const weave = getVal('prodWeave').trim();
+        const finishing = getVal('prodFinishing').trim();
+        const gsm = Number(getVal('prodGsm') || '');
+        const setPieces = Number(getVal('prodSetPieces') || '');
+        const packagingType = getVal('prodPackagingType').trim();
+        const colorFamily = toArray(getVal('prodColorFamily'));
+        const patternStyle = getVal('prodPatternStyle').trim();
+        const safetyCategory = getVal('prodSafetyCategory').trim();
+        const madeIn = getVal('prodMadeIn').trim();
+        const shrinkageRate = Number(getVal('prodShrinkageRate') || '');
+        const colorfastness = getVal('prodColorfastness').trim();
+        const packageWeight = Number(getVal('prodPackageWeight') || '');
+        const saleUnit = getVal('prodSaleUnit').trim();
+        const packDimL = Number(getVal('prodPackDimL') || '');
+        const packDimW = Number(getVal('prodPackDimW') || '');
+        const packDimH = Number(getVal('prodPackDimH') || '');
+        const components = toArray(getVal('prodComponents'));
+        const sizeSpec = safeParseJson(getVal('prodSizeSpec')) || null;
+        const careInstructions = getVal('prodCareInstructions').trim();
+        const careIcons = toArray(getVal('prodCareIcons'));
+        const certifications = toArray(getVal('prodCertifications'));
+        const minOrderQty = Number(getVal('prodMinOrderQty') || '');
+        const maxOrderQty = Number(getVal('prodMaxOrderQty') || '');
+        const badges = toArray(getVal('prodBadges'));
+        const packDims = (isFinite(packDimL) && isFinite(packDimW) && isFinite(packDimH)) && (packDimL || packDimW || packDimH)
+          ? { length: packDimL || 0, width: packDimW || 0, height: packDimH || 0 }
+          : undefined;
+        const obj = {
+          type: 'textileSpecs',
+          material,
+          yarnCount,
+          threadCount,
+          weave,
+          finishing,
+          gsm: isFinite(gsm) ? gsm : undefined,
+          setPieces: isFinite(setPieces) ? setPieces : undefined,
+          components,
+          sizeSpec: sizeSpec || undefined,
+          tolerance: undefined, // 留空，若后续需要可扩展
+          colorFamily,
+          patternStyle,
+          careInstructions,
+          careIcons,
+          certifications,
+          safetyCategory,
+          shrinkageRate: isFinite(shrinkageRate) ? shrinkageRate : undefined,
+          colorfastness,
+          madeIn,
+          packageDimensions: packDims,
+          packageWeight: isFinite(packageWeight) ? packageWeight : undefined,
+          packagingType,
+          saleUnit,
+          minOrderQty: isFinite(minOrderQty) ? minOrderQty : undefined,
+          maxOrderQty: isFinite(maxOrderQty) ? maxOrderQty : undefined,
+          badges
+        };
+        // 若全部为空，则返回undefined，避免污染detailBlocks
+        const hasValue = Object.keys(obj).some(k => {
+          if (k === 'type') return false;
+          const v = obj[k];
+          if (Array.isArray(v)) return v.length > 0;
+          if (typeof v === 'object' && v) return Object.keys(v).length > 0;
+          return v != null && v !== '';
+        });
+        return hasValue ? obj : undefined;
+      }
+
+      // 详情块模板：套件（四件套/三件套）
+      function templateBeddingDetailBlocks() {
+        return [
+          { type: 'text', content: '柔软亲肤、活性印染、不易褪色。' },
+          {
+            type: 'textileSpecs',
+            category: '套件',
+            material: '100%棉',
+            yarnCount: '40S',
+            weave: '斜纹',
+            finishing: '活性印染',
+            colorFamily: ['米白'],
+            care: '机洗30℃，不可漂白，低温烘干',
+            certifications: ['GB18401 B类', 'OEKO-TEX Standard 100'],
+            packaging: '手提袋'
+          },
+          {
+            type: 'table',
+            headers: ['组件', '规格'],
+            rows: [
+              ['被套', '200x230cm'],
+              ['床单', '245x250cm'],
+              ['枕套', '48x74cm×2']
+            ]
+          }
+        ];
+      }
+
+      // 详情块模板：被子（羽绒/纤维被等）
+      function templateComforterDetailBlocks() {
+        return [
+          { type: 'text', content: '保暖透气、蓬松舒适，适合四季使用。' },
+          {
+            type: 'textileSpecs',
+            category: '被子',
+            shell: '100%棉',
+            fill: '聚酯纤维 100%',
+            fillWeight: '1500g',
+            warmthLevel: '春秋适中',
+            quilting: '盒式绗缝',
+            care: '低温机洗，平铺晾干',
+            certifications: ['GB/T 22796', 'OEKO-TEX Standard 100']
+          },
+          {
+            type: 'table',
+            headers: ['尺寸', '建议床尺寸'],
+            rows: [
+              ['200x230cm', '1.5-1.8m 床'],
+              ['220x240cm', '1.8-2.0m 床']
+            ]
+          }
+        ];
+      }
+
+      // 详情块模板：枕芯
+      function templatePillowDetailBlocks() {
+        return [
+          { type: 'text', content: '高回弹支撑、透气不闷、久睡不塌。' },
+          {
+            type: 'textileSpecs',
+            category: '枕芯',
+            shell: '聚酯纤维 100%',
+            fill: '聚酯纤维 100%',
+            fillWeight: '800g',
+            firmness: '中等偏硬',
+            care: '可机洗，低温烘干',
+            certifications: ['GB/T 22843']
+          },
+          {
+            type: 'table',
+            headers: ['尺寸', '建议人群'],
+            rows: [
+              ['48x74cm', '成人通用'],
+              ['40x60cm', '青少年']
+            ]
+          }
+        ];
+      }
+
+      // 详情块模板：毛浴巾
+      function templateTowelDetailBlocks() {
+        return [
+          { type: 'text', content: '亲肤吸水、柔软不掉毛、耐用易洗。' },
+          {
+            type: 'textileSpecs',
+            category: '毛浴巾',
+            material: '棉 100%',
+            gsm: '500',
+            weave: '割绒/圈绒',
+            care: '机洗40℃，低温烘干',
+            certifications: ['GB/T 22864']
+          },
+          {
+            type: 'table',
+            headers: ['尺寸', '适用场景'],
+            rows: [
+              ['34x76cm', '面巾'],
+              ['70x140cm', '浴巾']
+            ]
+          }
+        ];
+      }
+
+      // 详情块模板：家居服
+      function templateHomewearDetailBlocks() {
+        return [
+          { type: 'text', content: '轻柔透气、亲肤舒适，居家休闲优选。' },
+          {
+            type: 'textileSpecs',
+            category: '家居服',
+            fabric: '棉 95% + 氨纶 5%',
+            weight: '180gsm',
+            care: '机洗30℃，低温熨烫',
+            certifications: ['GB/T 2660']
+          },
+          {
+            type: 'table',
+            headers: ['尺码', '身高(cm)', '体重(kg)'],
+            rows: [
+              ['M', '165-175', '55-70'],
+              ['L', '170-180', '65-80'],
+              ['XL', '175-185', '75-95']
+            ]
+          }
+        ];
+      }
+
+      // 详情块模板：其他（通用）
+      function templateOtherDetailBlocks() {
+        return [
+          { type: 'text', content: '基础描述：请补充商品亮点与使用场景。' },
+          {
+            type: 'textileSpecs',
+            category: '其他',
+            material: '按需填写',
+            care: '按需填写'
+          }
+        ];
+      }
+
+      function openEditor(initial = { mode: 'create', name: '新品', spec: '默认', price: 19900, stock: 10, id: null, product: null }) {
+        editingProductId = initial.id || null;
+        setVal('prodName', initial.name ?? '');
+        // 填充商品级字段
+        const p = initial.product || {};
+        setVal('prodBrand', p.brand || '');
+        setVal('prodSubtitle', p.subtitle || '');
+        setVal('prodUnit', p.unit || '');
+        setVal('prodCategory', p.category || '');
+        setVal('prodCategoryPath', (p.categoryPath||[]).join(','));
+        setVal('prodStatus', p.status || '');
+        setVal('prodTags', (p.tags||[]).join(','));
+        setVal('prodSlug', p.slug || '');
+        setVal('prodMetaTitle', p.metaTitle || '');
+        setVal('prodMetaDescription', p.metaDescription || '');
+        setVal('prodVisibility', (p.visibility||[]).join(','));
+        setVal('prodMainImage', p.mainImage || '');
+        setVal('prodImages', (p.images||[]).join(','));
+        setVal('prodGallery', (p.gallery||[]).join(','));
+        setVal('prodVideoUrl', p.videoUrl || '');
+        setVal('prodAttachments', (p.attachments||[]).join(','));
+        setVal('prodCompareAtPrice', p.compareAtPrice ?? '');
+        setVal('prodShippingClass', p.shippingClass || '');
+        setVal('prodWeight', p.weight ?? '');
+        setVal('prodDimL', (p.dimensions||{}).length ?? '');
+        setVal('prodDimW', (p.dimensions||{}).width ?? '');
+        setVal('prodDimH', (p.dimensions||{}).height ?? '');
+        setVal('prodDescription', p.description || '');
+        setVal('prodDetailHtml', p.detailHtml || '');
+        setVal('prodDetailBlocks', p.detailBlocks ? JSON.stringify(p.detailBlocks) : '');
+
+        // 回填家纺参数（来自detailBlocks中的textileSpecs）
+        const textile = parseTextileSpecsFromDetailBlocks(p.detailBlocks);
+        setVal('prodTextileMaterial', textile?.material || '');
+        setVal('prodYarnCount', textile?.yarnCount || '');
+        setVal('prodThreadCount', textile?.threadCount || '');
+        setVal('prodWeave', textile?.weave || '');
+        setVal('prodFinishing', textile?.finishing || '');
+        setVal('prodGsm', textile?.gsm ?? '');
+        setVal('prodSetPieces', textile?.setPieces ?? '');
+        setVal('prodPackagingType', textile?.packagingType || '');
+        setVal('prodColorFamily', (textile?.colorFamily||[]).join(','));
+        setVal('prodPatternStyle', textile?.patternStyle || '');
+        setVal('prodSafetyCategory', textile?.safetyCategory || '');
+        setVal('prodMadeIn', textile?.madeIn || '');
+        setVal('prodShrinkageRate', textile?.shrinkageRate ?? '');
+        setVal('prodColorfastness', textile?.colorfastness || '');
+        setVal('prodPackageWeight', textile?.packageWeight ?? '');
+        setVal('prodSaleUnit', textile?.saleUnit || '');
+        setVal('prodPackDimL', (textile?.packageDimensions||{}).length ?? '');
+        setVal('prodPackDimW', (textile?.packageDimensions||{}).width ?? '');
+        setVal('prodPackDimH', (textile?.packageDimensions||{}).height ?? '');
+        setVal('prodComponents', (textile?.components||[]).join(','));
+        setVal('prodSizeSpec', textile?.sizeSpec ? JSON.stringify(textile.sizeSpec) : '');
+        setVal('prodCareInstructions', textile?.careInstructions || '');
+        setVal('prodCareIcons', (textile?.careIcons||[]).join(','));
+        setVal('prodCertifications', (textile?.certifications||[]).join(','));
+        setVal('prodMinOrderQty', textile?.minOrderQty ?? '');
+        setVal('prodMaxOrderQty', textile?.maxOrderQty ?? '');
+        setVal('prodBadges', (textile?.badges||[]).join(','));
+
+        // 默认SKU输入（仅作为新增时备选）
+        document.getElementById('skuSpec').value = initial.spec ?? '默认';
+        document.getElementById('skuPrice').value = initial.price ?? 19900;
+        document.getElementById('skuStock').value = initial.stock ?? 10;
+        // 69码快捷字段默认值（使用与默认SKU一致的价格/库存）
+        const p69 = document.getElementById('sku69Price');
+        const s69 = document.getElementById('sku69Stock');
+        if (p69) p69.value = initial.price ?? 19900;
+        if (s69) s69.value = initial.stock ?? 10;
+
+        // 渲染SKU列表（编辑/新增均展示）
+        renderSkuList(p.skus || []);
+        document.getElementById('productEditor').classList.remove('hidden');
+        document.getElementById('productEditor').dataset.mode = initial.mode || (editingProductId ? 'edit' : 'create');
+      }
+      function closeEditor() {
+        document.getElementById('productEditor').classList.add('hidden');
+        document.getElementById('productEditor').dataset.mode = '';
+        editingProductId = null;
+      }
+
+      document.getElementById('createProduct').addEventListener('click', () => {
+        openEditor({ mode: 'create', id: null, name: '新品', spec: '默认', price: 19900, stock: 10 });
+      });
+
+      document.getElementById('addSkuBtn').addEventListener('click', () => {
+        const current = collectSkus();
+        const nextIdx = current.length;
+        const sku = {
+          sku: 'SKU-' + Date.now().toString().slice(-6),
+          spec: document.getElementById('skuSpec').value || '默认',
+          price: Number(document.getElementById('skuPrice').value || '19900'),
+          stock: Number(document.getElementById('skuStock').value || '10'),
+        };
+        renderSkuList([...current, sku]);
+      });
+
+      // 快捷添加：69码SKU
+      document.getElementById('addSku69Btn').addEventListener('click', () => {
+        const current = collectSkus();
+        const price69 = Number(document.getElementById('sku69Price').value || '19900');
+        const stock69 = Number(document.getElementById('sku69Stock').value || '10');
+        const sku = {
+          sku: 'SKU-' + Date.now().toString().slice(-6),
+          spec: '69码',
+          price: price69,
+          stock: stock69,
+          attributes: { size: '69码' }
+        };
+        renderSkuList([...current, sku]);
+      });
+
+      // 模板按钮：套件
+      document.getElementById('tplBeddingBtn').addEventListener('click', () => {
+        const tpl = templateBeddingDetailBlocks();
+        setVal('prodDetailBlocks', JSON.stringify(tpl, null, 2));
+      });
+
+      document.getElementById('tplComforterBtn').addEventListener('click', () => {
+        const tpl = templateComforterDetailBlocks();
+        setVal('prodDetailBlocks', JSON.stringify(tpl, null, 2));
+      });
+
+      document.getElementById('tplPillowBtn').addEventListener('click', () => {
+        const tpl = templatePillowDetailBlocks();
+        setVal('prodDetailBlocks', JSON.stringify(tpl, null, 2));
+      });
+
+      document.getElementById('tplTowelBtn').addEventListener('click', () => {
+        const tpl = templateTowelDetailBlocks();
+        setVal('prodDetailBlocks', JSON.stringify(tpl, null, 2));
+      });
+
+      document.getElementById('tplHomewearBtn').addEventListener('click', () => {
+        const tpl = templateHomewearDetailBlocks();
+        setVal('prodDetailBlocks', JSON.stringify(tpl, null, 2));
+      });
+
+      document.getElementById('tplOtherBtn').addEventListener('click', () => {
+        const tpl = templateOtherDetailBlocks();
+        setVal('prodDetailBlocks', JSON.stringify(tpl, null, 2));
+      });
+
+      document.getElementById('saveProduct').addEventListener('click', async () => {
+        const name = getVal('prodName').trim();
+        const spec = getVal('skuSpec').trim();
+        const price = Number(getVal('skuPrice') || '0');
+        const stock = Number(getVal('skuStock') || '0');
+        const mode = document.getElementById('productEditor').dataset.mode;
+        if (!name) { alert('请填写商品名称'); return; }
+        try {
+          if (mode === 'edit' && editingProductId) {
+            // 编辑模式：仅更新商品级字段
+            const dimL = Number(getVal('prodDimL') || '');
+            const dimW = Number(getVal('prodDimW') || '');
+            const dimH = Number(getVal('prodDimH') || '');
+            const dims = (isFinite(dimL) && isFinite(dimW) && isFinite(dimH)) && (dimL || dimW || dimH)
+              ? { length: dimL || 0, width: dimW || 0, height: dimH || 0 }
+              : undefined;
+            const detailBlocksRaw = safeParseJson(getVal('prodDetailBlocks'));
+            const textile = buildTextileSpecs();
+            let detailBlocks = Array.isArray(detailBlocksRaw) ? detailBlocksRaw.slice() : [];
+            if (textile) {
+              const existingIdx = detailBlocks.findIndex(b => b && (b.type === 'textileSpecs' || b.type === 'specs'));
+              if (existingIdx >= 0) detailBlocks[existingIdx] = textile; else detailBlocks.push(textile);
+            }
+            const payload = {
+              name,
+              brand: getVal('prodBrand') || undefined,
+              subtitle: getVal('prodSubtitle') || undefined,
+              unit: getVal('prodUnit') || undefined,
+              category: getVal('prodCategory') || undefined,
+              categoryPath: toArray(getVal('prodCategoryPath')),
+              status: getVal('prodStatus') || undefined,
+              tags: toArray(getVal('prodTags')),
+              slug: getVal('prodSlug') || undefined,
+              metaTitle: getVal('prodMetaTitle') || undefined,
+              metaDescription: getVal('prodMetaDescription') || undefined,
+              visibility: toArray(getVal('prodVisibility')),
+              mainImage: getVal('prodMainImage') || undefined,
+              images: toArray(getVal('prodImages')),
+              gallery: toArray(getVal('prodGallery')),
+              videoUrl: getVal('prodVideoUrl') || undefined,
+              attachments: toArray(getVal('prodAttachments')),
+              compareAtPrice: Number(getVal('prodCompareAtPrice') || '') || undefined,
+              shippingClass: getVal('prodShippingClass') || undefined,
+              weight: Number(getVal('prodWeight') || '') || undefined,
+              dimensions: dims,
+              description: getVal('prodDescription') || undefined,
+              detailHtml: getVal('prodDetailHtml') || undefined,
+              detailBlocks: detailBlocks.length ? detailBlocks : undefined,
+            };
+            const updated = await api('/api/admin/products/' + editingProductId, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+            alert('已更新\n' + JSON.stringify(updated, null, 2));
+          } else {
+            // 新增模式：提交商品级字段与SKU列表
+            const dimL = Number(getVal('prodDimL') || '');
+            const dimW = Number(getVal('prodDimW') || '');
+            const dimH = Number(getVal('prodDimH') || '');
+            const dims = (isFinite(dimL) && isFinite(dimW) && isFinite(dimH)) && (dimL || dimW || dimH)
+              ? { length: dimL || 0, width: dimW || 0, height: dimH || 0 }
+              : undefined;
+            const detailBlocksRaw = safeParseJson(getVal('prodDetailBlocks'));
+            const textile = buildTextileSpecs();
+            let detailBlocks = Array.isArray(detailBlocksRaw) ? detailBlocksRaw.slice() : [];
+            if (textile) {
+              const existingIdx = detailBlocks.findIndex(b => b && (b.type === 'textileSpecs' || b.type === 'specs'));
+              if (existingIdx >= 0) detailBlocks[existingIdx] = textile; else detailBlocks.push(textile);
+            }
+            let skus = collectSkus();
+            if (!skus.length) {
+              skus = [{ sku: 'SKU-' + Date.now().toString().slice(-6), spec, price, stock }];
+            }
+            const payload = {
+              name,
+              images: toArray(getVal('prodImages')),
+              mainImage: getVal('prodMainImage') || undefined,
+              gallery: toArray(getVal('prodGallery')),
+              videoUrl: getVal('prodVideoUrl') || undefined,
+              attachments: toArray(getVal('prodAttachments')),
+              unit: getVal('prodUnit') || undefined,
+              skus,
+              category: getVal('prodCategory') || undefined,
+              categoryPath: toArray(getVal('prodCategoryPath')),
+              subtitle: getVal('prodSubtitle') || undefined,
+              brand: getVal('prodBrand') || undefined,
+              tags: toArray(getVal('prodTags')),
+              status: getVal('prodStatus') || undefined,
+              visibility: toArray(getVal('prodVisibility')),
+              description: getVal('prodDescription') || undefined,
+              detailHtml: getVal('prodDetailHtml') || undefined,
+              detailBlocks: detailBlocks.length ? detailBlocks : undefined,
+              slug: getVal('prodSlug') || undefined,
+              metaTitle: getVal('prodMetaTitle') || undefined,
+              metaDescription: getVal('prodMetaDescription') || undefined,
+              weight: Number(getVal('prodWeight') || '') || undefined,
+              dimensions: dims,
+              shippingClass: getVal('prodShippingClass') || undefined,
+              compareAtPrice: Number(getVal('prodCompareAtPrice') || '') || undefined,
+            };
+            const created = await api('/api/admin/products', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+            alert('创建成功\n' + JSON.stringify(created, null, 2));
+          }
+          await deleteMarkedFiles();
+          closeEditor();
+          renderProducts();
+        } catch (e) {
+          alert('保存失败');
+        }
+      });
+
+      document.getElementById('cancelProduct').addEventListener('click', () => {
+        closeEditor();
+      });
+
+      // 上传工具函数
+      function getAuthHeaders() {
+        const headers = {};
+        if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+        return headers;
+      }
+      async function uploadSingleFile(file) {
+        const fd = new FormData();
+        fd.append('file', file);
+        const res = await fetch('/api/admin/upload', { method: 'POST', headers: getAuthHeaders(), body: fd });
+        const data = await res.json();
+        if (res.ok && data && data.url) return data.url;
+        throw new Error('upload failed');
+      }
+      async function uploadBatchFiles(files) {
+        const fd = new FormData();
+        for (const f of files) fd.append('files', f);
+        const res = await fetch('/api/admin/upload/batch', { method: 'POST', headers: getAuthHeaders(), body: fd });
+        const data = await res.json();
+        if (res.ok && data && Array.isArray(data.items)) return data.items.map(i => i.url);
+        throw new Error('batch upload failed');
+      }
+
+      // 删除文件（仅当未被任何商品引用时）
+      async function deleteFileApi(url) {
+        const res = await fetch('/api/admin/upload/delete', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, getAuthHeaders()),
+          body: JSON.stringify({ url })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) return true;
+        if (data && data.code === 'FILE_IN_USE') {
+          alert('文件仍被引用，已阻止删除\n' + JSON.stringify(data.refs || [], null, 2));
+        }
+        return false;
+      }
+
+      // 简易媒体管理
+      const mediaDeleteQueue = new Set();
+      function collectAllMediaUrls() {
+        const urls = [];
+        const push = (u) => { if (u && !urls.includes(u)) urls.push(u); };
+        push(getVal('prodMainImage').trim());
+        push(getVal('prodVideoUrl').trim());
+        toArray(getVal('prodImages')).forEach(push);
+        toArray(getVal('prodGallery')).forEach(push);
+        toArray(getVal('prodAttachments')).forEach(push);
+        return urls.filter(u => u);
+      }
+      function removeReference(url) {
+        const removeFromCsv = (id) => {
+          const arr = toArray(getVal(id)).filter(u => u !== url);
+          setVal(id, arr.join(','));
+        };
+        if (getVal('prodMainImage').trim() === url) setVal('prodMainImage', '');
+        if (getVal('prodVideoUrl').trim() === url) setVal('prodVideoUrl', '');
+        removeFromCsv('prodImages');
+        removeFromCsv('prodGallery');
+        removeFromCsv('prodAttachments');
+        renderMediaManager();
+      }
+      function markDelete(url) {
+        mediaDeleteQueue.add(url);
+        renderMediaManager();
+      }
+      async function deleteMarkedFiles() {
+        if (!mediaDeleteQueue.size) return;
+        const urls = Array.from(mediaDeleteQueue);
+        const results = { ok: [], failed: [] };
+        for (const u of urls) {
+          // 仅尝试删除 /uploads 下的文件
+          if (!String(u).startsWith('/uploads/')) { results.failed.push(u); continue; }
+          const ok = await deleteFileApi(u);
+          if (ok) results.ok.push(u); else results.failed.push(u);
+        }
+        mediaDeleteQueue.clear();
+        if (results.ok.length || results.failed.length) {
+          alert('清理结果\n成功: ' + results.ok.length + '\n失败: ' + results.failed.length);
+        }
+      }
+      function renderMediaManager() {
+        const box = document.getElementById('mediaManager');
+        if (!box) return;
+        const urls = collectAllMediaUrls();
+        box.innerHTML = '';
+        urls.forEach((u) => {
+          const row = document.createElement('div');
+          row.className = 'item';
+          const marked = mediaDeleteQueue.has(u);
+          row.innerHTML = `
+            <div style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+              <span class="mono">${u}</span>
+              ${marked ? '<span class="muted">（已标记删除）</span>' : ''}
+            </div>
+            <div class="row">
+              <button type="button" class="secondary" data-act="removeRef">移除引用</button>
+              <button type="button" data-act="markDelete">标记删除</button>
+            </div>
+          `;
+          row.querySelector('[data-act="removeRef"]').addEventListener('click', () => removeReference(u));
+          row.querySelector('[data-act="markDelete"]').addEventListener('click', () => markDelete(u));
+          box.appendChild(row);
+        });
+      }
+
+      // 主图上传
+      document.getElementById('uploadMainBtn').addEventListener('click', async () => {
+        const el = document.getElementById('uploadMainFile');
+        const file = el && el.files ? el.files[0] : null;
+        if (!file) { alert('请选择主图'); return; }
+        try {
+          const old = getVal('prodMainImage').trim();
+          const url = await uploadSingleFile(file);
+          setVal('prodMainImage', url);
+          document.getElementById('uploadMainHint').textContent = '已上传';
+          renderMediaManager();
+          if (old && old.startsWith('/uploads/')) { await deleteFileApi(old); }
+        } catch {
+          document.getElementById('uploadMainHint').textContent = '上传失败';
+        }
+      });
+
+      // 图集上传（批量）
+      document.getElementById('uploadGalleryBtn').addEventListener('click', async () => {
+        const el = document.getElementById('uploadGalleryFiles');
+        const files = el && el.files ? el.files : null;
+        if (!files || files.length === 0) { alert('请选择图集图片'); return; }
+        try {
+          const urls = await uploadBatchFiles(Array.from(files));
+          const current = toArray(getVal('prodGallery'));
+          setVal('prodGallery', current.concat(urls).join(','));
+          document.getElementById('uploadGalleryHint').textContent = `已上传 ${urls.length} 张`;
+          renderMediaManager();
+        } catch {
+          document.getElementById('uploadGalleryHint').textContent = '上传失败';
+        }
+      });
+
+      // 视频上传
+      document.getElementById('uploadVideoBtn').addEventListener('click', async () => {
+        const el = document.getElementById('uploadVideoFile');
+        const file = el && el.files ? el.files[0] : null;
+        if (!file) { alert('请选择视频文件'); return; }
+        try {
+          const url = await uploadSingleFile(file);
+          setVal('prodVideoUrl', url);
+          document.getElementById('uploadVideoHint').textContent = '已上传';
+          renderMediaManager();
+        } catch {
+          document.getElementById('uploadVideoHint').textContent = '上传失败';
+        }
+      });
+
+      // 一键清理未引用文件
+      document.getElementById('cleanupUnusedBtn').addEventListener('click', async () => {
+        try {
+          const res = await api('/api/admin/upload/cleanup', { method: 'POST' });
+          const kept = Array.isArray(res.kept) ? res.kept.length : (res.keptCount || 0);
+          const del = Array.isArray(res.deleted) ? res.deleted.length : (res.deletedCount || 0);
+          document.getElementById('cleanupHint').textContent = `已删除 ${del} 个，保留 ${kept} 个`;
+          renderMediaManager();
+        } catch {
+          document.getElementById('cleanupHint').textContent = '清理失败';
+        }
+      });
+
+      // 打开编辑器时渲染媒体管理，并监听相关字段变化
+      const mediaFields = ['prodMainImage','prodImages','prodGallery','prodVideoUrl','prodAttachments'];
+      mediaFields.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', renderMediaManager);
+      });
+
+      // 保存后执行删除队列清理
+      const origSaveHandler = document.getElementById('saveProduct').onclick;
+
+      init();
+    </script>
+  </body>
+  </html>

@@ -1,0 +1,29 @@
+[Unit]
+Description=Jiafang Server
+After=network.target
+
+[Service]
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=DATABASE_URL=
+Environment=JWT_SECRET=
+Environment=CORS_ORIGINS=
+Environment=UPLOAD_PROVIDER=
+Environment=UPLOAD_S3_BUCKET=
+Environment=UPLOAD_S3_REGION=
+Environment=AWS_ACCESS_KEY_ID=
+Environment=AWS_SECRET_ACCESS_KEY=
+Environment=ENABLE_QUEUE=false
+Environment=QUEUE_DRIVER=bullmq
+Environment=REDIS_URL=
+Environment=SENTRY_DSN=
+Environment=SENTRY_TRACES_SAMPLE_RATE=0
+WorkingDirectory=/opt/jiafang/server
+ExecStart=/usr/bin/node dist/src/index.js
+Restart=always
+RestartSec=3
+User=www-data
+Group=www-data
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>管理员登录</title>
+    <style>
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        font-family:
+          -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+          'Helvetica Neue', Arial, 'Noto Sans', 'Liberation Sans', sans-serif;
+        background: #f5f6f8;
+        color: #222;
+      }
+      .center {
+        min-height: 100%;
+        display: grid;
+        place-items: center;
+      }
+      .card {
+        width: 420px;
+        max-width: 92vw;
+        background: #fff;
+        border-radius: 8px;
+        box-shadow:
+          0 1px 3px rgba(0, 0, 0, 0.08),
+          0 8px 24px rgba(0, 0, 0, 0.06);
+        padding: 16px;
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0 0 12px;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        gap: 8px;
+        align-items: center;
+      }
+      input {
+        height: 32px;
+        padding: 0 8px;
+        border: 1px solid #d0d4db;
+        border-radius: 4px;
+        font-size: 14px;
+      }
+      button {
+        height: 32px;
+        padding: 0 12px;
+        border: 1px solid #2b6cb0;
+        background: #2b6cb0;
+        color: #fff;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 14px;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+      .hint {
+        margin-top: 10px;
+        font-size: 12px;
+        color: #666;
+      }
+      .state {
+        margin-top: 8px;
+        font-size: 12px;
+        color: #2b6cb0;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="center">
+      <section class="card">
+        <h1>管理员登录</h1>
+        <div class="row">
+          <input
+            id="username"
+            placeholder="用户名（例如：admin）"
+            autocomplete="username"
+          />
+          <input
+            id="password"
+            type="password"
+            placeholder="密码（例如：admin123）"
+            autocomplete="current-password"
+          />
+          <button id="loginBtn">登录</button>
+        </div>
+        <div class="hint">
+          开发模式默认账号：<code>admin</code> /
+          <code>admin123</code>。生产环境请禁用开发模式后门。
+        </div>
+        <div id="loginState" class="state"></div>
+      </section>
+    </main>
+
+    <script>
+      function setState(msg, isErr) {
+        var el = document.getElementById('loginState');
+        if (!el) return;
+        el.textContent = msg || '';
+        el.style.color = isErr ? '#c53030' : '#2b6cb0';
+      }
+      async function doLogin() {
+        var username = document.getElementById('username').value.trim();
+        var password = document.getElementById('password').value.trim();
+        if (!username || !password) {
+          setState('请输入用户名和密码', true);
+          return;
+        }
+        setState('正在登录…');
+        try {
+          var res = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: username, password: password }),
+          });
+          var data = await res.json();
+          if (res.ok && data && data.accessToken) {
+            try {
+              localStorage.setItem('accessToken', data.accessToken);
+            } catch {}
+            setState('登录成功，正在跳转…');
+            var url =
+              '/admin?accessToken=' + encodeURIComponent(data.accessToken);
+            location.href = url;
+          } else {
+            var msg = data && data.message ? data.message : '登录失败';
+            setState(msg, true);
+          }
+        } catch (e) {
+          setState(
+            '网络异常：' + (e && e.message ? e.message : '请稍后再试'),
+            true
+          );
+        }
+      }
+      document.getElementById('loginBtn').addEventListener('click', doLogin);
+      document
+        .getElementById('username')
+        .addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') doLogin();
+        });
+      document
+        .getElementById('password')
+        .addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') doLogin();
+        });
+      // 若本地已有令牌，先验证有效性与角色后再跳转，避免因旧令牌失效导致循环重定向
+      (async function () {
+        try {
+          var saved = localStorage.getItem('accessToken');
+          if (!saved) return;
+          var resp = await fetch('/api/auth/me', {
+            headers: { Authorization: 'Bearer ' + saved },
+          });
+          if (resp && resp.ok) {
+            var me = await resp.json();
+            var roles = Array.isArray(me && me.roles) ? me.roles : [];
+            if (roles.includes('admin')) {
+              // 令牌有效且具备管理员权限，进行后台跳转
+              location.replace(
+                '/admin?accessToken=' + encodeURIComponent(saved)
+              );
+              return;
+            }
+          }
+          // 令牌无效或无管理员权限，清理后停留在登录页
+          try {
+            localStorage.removeItem('accessToken');
+          } catch {}
+        } catch {}
+      })();
+    </script>
+  </body>
+</html>

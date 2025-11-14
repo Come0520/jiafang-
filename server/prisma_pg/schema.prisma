@@ -1,0 +1,113 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  // 为 Prisma dev 迁移提供预创建的影子库，避免 CREATEDB 权限需求
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  username     String   @unique
+  passwordHash String
+  roles        Json
+  disabledAt   DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Order {
+  id           String   @id @default(uuid())
+  userId       String?
+  items        OrderItem[]
+  address      String
+  state        String
+  lockedUntil  DateTime?
+  voucherFiles Json?
+  auditReason  String?
+  shipping     Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String
+  action     String
+  targetType String
+  targetId   String?
+  payload    Json?
+  createdAt  DateTime @default(now())
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  name        String
+  images      Json?
+  mainImage   String?
+  gallery     Json?
+  videoUrl    String?
+  attachments Json?
+  unit        String?
+  category    String?
+  categoryPath Json?
+  subtitle    String?
+  brand       String?
+  tags        Json?
+  status      String?
+  visibility  Json?
+  description String?
+  detailHtml  String?
+  detailBlocks Json?
+  slug        String?
+  metaTitle   String?
+  metaDescription String?
+  weight      Float?
+  dimensions  Json?
+  shippingClass String?
+  compareAtPrice Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  skus        ProductSku[]
+}
+
+model ProductSku {
+  id        String   @id @default(uuid())
+  productId String
+  sku       String
+  spec      String?
+  price     Int
+  stock     Int
+  compareAtPrice Int?
+  barcode   String?
+  images    Json?
+  attributes Json?
+  weight    Float?
+  dimensions Json?
+  safetyStock Int?
+  leadTimeDays Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@unique([productId, sku])
+  @@unique([sku])
+}
+
+model OrderItem {
+  id        String  @id @default(uuid())
+  orderId   String
+  sku       String
+  qty       Int
+  unitPrice Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@unique([orderId, sku])
+}

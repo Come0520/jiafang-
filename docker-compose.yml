@@ -1,0 +1,33 @@
+services:
+  server:
+    build:
+      context: ./server
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      ENABLE_QUEUE: "false"
+      JWT_SECRET: "e6a9f3b5c4d7f8a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5"
+      # Use Supabase Postgres DSN in staging/prod. For local dev, use a Postgres DSN.
+      DATABASE_URL: "postgresql://app:app@postgres:5432/appdb?schema=public"
+      RUN_SEED: "true"
+    ports:
+      - "8080:3000"
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: appdb
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+    driver: local

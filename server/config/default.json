@@ -1,0 +1,63 @@
+{
+  "inventoryLockHours": 48,
+  "voucher": {
+    "maxFiles": 3,
+    "maxSizeMB": 5,
+    "allowedTypes": ["image/jpeg", "image/png", "application/pdf"]
+  },
+  "upload": {
+    "provider": "mock",
+    "mock": {
+      "baseUrl": "https://upload.example.local"
+    },
+    "s3": {
+      "bucket": "jiafang-dev-bucket",
+      "region": "us-east-1",
+      "publicBaseUrl": "https://cdn.example.com"
+    },
+    "oss": {
+      "bucket": "jiafang-dev-oss-bucket",
+      "endpoint": "oss-cn-shanghai.aliyuncs.com",
+      "publicBaseUrl": "https://cdn.example.com"
+    }
+  },
+  "cors": {
+    "allowedOrigins": []
+  },
+  "rateLimit": {
+    "windowMs": 60000,
+    "maxRequests": 120
+  },
+  "rateLimitLogin": {
+    "windowMs": 60000,
+    "maxRequests": 20
+  },
+  "rateLimitAdminOps": {
+    "windowMs": 60000,
+    "maxRequests": 60
+  },
+  "jwt": {
+    "secret": "dev-secret-change-me",
+    "expiresIn": "1h"
+  },
+  "shipping": {
+    "provider": "sf",
+    "sf": {
+      "mock": true,
+      "carrierCode": "SF"
+    }
+  },
+  "persistence": {
+    "driver": "prisma"
+  },
+  "weapp": {
+    "enabled": true,
+    "appid": "CHANGE_ME_APPID",
+    "secret": "CHANGE_ME_SECRET"
+  },
+  "devAdmin": {
+    "enabled": true,
+    "username": "admin",
+    "password": "admin123"
+  }
+}
